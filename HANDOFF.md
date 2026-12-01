@@ -4,7 +4,7 @@ Para o agente que continua. Leia junto com `AGENTS.md`, `README.md` e `CHANGELOG
 
 ## Estado
 
-- Versão 2.1.0. 64 testes passando (`node --test tests/*.test.mjs`), também em UTC, Tóquio, Los Angeles
+- Versão 2.1.1. 65 testes passando (`node --test tests/*.test.mjs`), também em UTC, Tóquio, Los Angeles
   e Berlim (a lógica de saúde usa o dia local).
 - Publicado em `https://kueno07.github.io/treino/` (repositório `Kueno07/treino`, conta pessoal).
   `tools\publicar-pages.ps1 -Conta Kueno07` reenvia: testes, commit, tag `v<versão>`, push e espera o Pages.
@@ -26,8 +26,8 @@ Para o agente que continua. Leia junto com `AGENTS.md`, `README.md` e `CHANGELOG
 
 ## Próximos passos possíveis (só com o ok dele)
 
-- Atalho pronto para instalar, em vez de montar: precisa de um Mac (`shortcuts sign`). Ele ainda não disse
-  se tem acesso a um.
+- Atalho pronto para instalar: precisa de um Mac (`shortcuts sign`). Ele não tem Mac (2026-12-01), então
+  monta o atalho à mão pelo roteiro, aberto no iPhone pelo GitHub. Não ofereça o caminho do Mac de novo.
 - Automação diária do atalho (Atalhos → Automação → Hora do Dia). Ainda pede o toque em Colar no app,
   porque um app web não lê a área de transferência sem toque.
 - Deixar o coach ajustar a carga pela prontidão. Na 2.1 ele só avisa, por decisão.

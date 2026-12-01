@@ -485,6 +485,15 @@ function sleepNights(list) {
 }
 
 /**
+ * Texto colado → objeto. Montando o atalho, o iPhone troca " por “ ” (Pontuação Inteligente) e o JSON
+ * quebraria: as aspas curvas viram retas antes de ler. null se não é JSON.
+ */
+export function readHealthText(text) {
+  const t = String(text ?? '').replace(/[“”„‟″]/g, '"').trim();
+  try { return JSON.parse(t); } catch { return null; }
+}
+
+/**
  * Lê o JSON do atalho. Devolve { erro } ou
  * { peso, gordura, fcRepouso, sono } (por dia) e { fc, energia } (amostras { a, b, n }).
  */

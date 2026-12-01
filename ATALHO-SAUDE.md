@@ -18,6 +18,10 @@ Desde o iOS 15 o iPhone só instala arquivo de atalho assinado, e a assinatura s
 (`shortcuts sign`). Sem Mac, o atalho é montado uma vez no app Atalhos, com os passos abaixo.
 Os nomes das ações podem variar um pouco conforme a versão do iOS. Entre parênteses, o nome em inglês.
 
+**Abra este roteiro no iPhone:** https://github.com/Kueno07/treino/blob/main/ATALHO-SAUDE.md
+Cada bloco de texto tem um botão de copiar no canto. Copie e cole no Atalhos em vez de digitar.
+Se digitar, tudo bem: o app aceita as aspas curvas que o iPhone coloca.
+
 ## Montar
 
 Abra **Atalhos** → **+** → nomeie **Treino: Saúde**.
@@ -29,15 +33,17 @@ Abra **Atalhos** → **+** → nomeie **Treino: Saúde**.
    - Filtro: **Data de Início** · **está nos últimos** · **30 dias**
    - Ordenar por: **Data de Início**, mais antiga primeiro. Sem limite.
 2. **Repetir com Cada Item** (Repeat with Each) com as amostras.
-3. Dentro do Repetir, **Texto** (Text) com exatamente isto, trocando os colchetes por variáveis:
+3. Dentro do Repetir, **Texto** (Text). Cole isto:
 
    ```
-   {"ini":"[Data de Início]","fim":"[Data de Término]","v":"[Valor]"}
+   {"ini":"","fim":"","v":""}
    ```
 
-   Para cada colchete: toque em **Item de Repetição** → escolha a propriedade (**Data de Início**,
-   **Data de Término** ou **Valor**). Nas duas datas, toque de novo na variável → **Formato de Data:
-   ISO 8601** → ligue **Incluir Hora ISO 8601**.
+   Ficam três pares de aspas vazios. Toque entre cada par e insira a variável **Item de Repetição**,
+   escolhendo a propriedade: no 1º **Data de Início**, no 2º **Data de Término**, no 3º **Valor**.
+   O resultado fica assim: `{"ini":"`Data de Início`","fim":"`Data de Término`","v":"`Valor`"}`.
+   Nas duas datas, toque de novo na variável → **Formato de Data: ISO 8601** → ligue
+   **Incluir Hora ISO 8601**.
 4. Depois do **Fim da Repetição**: **Combinar Texto** (Combine Text) · **Resultados da Repetição** ·
    com **Personalizado** `,` (só a vírgula).
 5. **Definir Variável** (Set Variable) · nome `peso` · valor **Texto Combinado**.
@@ -60,14 +66,15 @@ agrupar e troque 30 por **14 dias** nesses dois blocos.
 
 ### Final
 
-7. **Texto** com exatamente isto, cada colchete sendo a variável de mesmo nome:
+7. **Texto**. Cole isto:
 
    ```
-   {"saude":1,"peso":[peso],"gordura":[gordura],"fcRepouso":[fcRepouso],"sono":[sono],"fc":[fc],"energia":[energia]}
+   {"saude":1,"peso":[],"gordura":[],"fcRepouso":[],"sono":[],"fc":[],"energia":[]}
    ```
 
-   Os colchetes externos (`[` e `]`) ficam no texto; só o nome dentro vira variável. Exemplo: `"peso":[`
-   + variável **peso** + `]`.
+   Toque entre cada par de colchetes vazio `[]` e insira a variável de mesmo nome: entre os colchetes
+   de `"peso"` a variável **peso**, entre os de `"gordura"` a **gordura**, e assim por diante. Os
+   colchetes ficam.
 8. **Copiar para Área de Transferência** (Copy to Clipboard).
 9. **Mostrar Notificação** (Show Notification): `Saúde copiado. Abra o Treino e toque em Colar dados do Saúde.`
 

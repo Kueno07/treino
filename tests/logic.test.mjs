@@ -651,3 +651,14 @@ test('atalho: texto como o roteiro monta (ATALHO-SAUDE.md), com fuso e vírgula'
   assert.deepEqual(g.sono, { '2026-12-01': 390 });
   assert.equal(g.fc.length, 1);
 });
+
+test('atalho montado no iPhone: aspas curvas da Pontuação Inteligente não quebram a leitura', () => {
+  // Digitando no Texto do Atalhos, " vira “ ou ”
+  const text = '{“saude”:1,“peso”:[{“ini”:“2026-12-01”,“v”:“82,4”}]}';
+  assert.throws(() => JSON.parse(text)); // sem o conserto, o app recusava
+  const obj = L.readHealthText(`  ${text}\n`);
+  assert.deepEqual(L.parseHealth(obj).peso, { '2026-12-01': 82.4 });
+  assert.equal(L.readHealthText('{"saude":1}').saude, 1);
+  assert.equal(L.readHealthText('não é json'), null);
+  assert.equal(L.readHealthText(null), null);
+});

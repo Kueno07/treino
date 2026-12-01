@@ -3,7 +3,7 @@ import { MOVES, WORKOUTS, PHASES } from './program.js';
 import {
   SCHEMA_VERSION, PROGRAM, LETTERS, finished, weekNumber, phaseFor, nextWorkout, groupOf, rxFor, targetFor,
   historyOf, workSets, topLoad, coachPicks, suggestFor, warmupFor, deloadStatus, validateBackup, migrateStore,
-  upgradeStore, emptyHealth, parseHealth, mergeHealth, readiness, weeklySummary, weightSeries, recoveryVsProgress,
+  upgradeStore, emptyHealth, readHealthText, parseHealth, mergeHealth, readiness, weeklySummary, weightSeries, recoveryVsProgress,
   hm, keyDate, dayKey,
 } from './logic.js';
 
@@ -713,7 +713,8 @@ async function pasteHealth() {
 }
 
 function importHealthText(text) {
-  let obj; try { obj = JSON.parse(text); } catch { return toast('Isso não é o texto do atalho do Saúde.', 3500); }
+  const obj = readHealthText(text);
+  if (!obj) return toast('Isso não é o texto do atalho do Saúde.', 3500);
   const got = parseHealth(obj);
   if (got.erro) return toast(got.erro, 4500);
   const { health, matched } = mergeHealth(store.health, got, store.sessions);

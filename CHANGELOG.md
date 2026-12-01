@@ -2,6 +2,15 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões em semver.
 
+## [2.1.1] - 2026-12-01
+
+### Corrigido
+- Texto do atalho com aspas curvas (“ ”) era recusado. O iPhone troca as aspas ao digitar no Atalhos
+  (Pontuação Inteligente); agora o app aceita.
+
+### Mudado
+- Roteiro do atalho com modelos para copiar e colar no iPhone, com espaço vazio onde entra cada variável.
+
 ## [2.1.0] - 2026-12-01
 
 Cruza a balança e o Apple Watch pelo app Saúde.
