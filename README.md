@@ -20,6 +20,10 @@ funciona sem sinal. Não tem login nem servidor: os dados ficam no aparelho (loc
 - Aquecimento a 50% no primeiro composto de cada grupo.
 - Deload a cada 6 a 8 semanas ou depois de 2 treinos seguidos da mesma letra sem progresso.
 - Descanso com contagem, som e tela piscando. Tela acesa durante o treino.
+- Saúde (2.1): um atalho do iOS copia peso, gordura, FC de repouso, sono, FC e calorias do app Saúde
+  (balança e Apple Watch) e o app cola. O coach avisa quando o sono foi curto ou a FC de repouso subiu,
+  cada treino ganha FC média e kcal, e Histórico → Corpo cruza peso, volume por grupo e sono por semana.
+  Como montar o atalho: [ATALHO-SAUDE.md](ATALHO-SAUDE.md).
 - Histórico com gráfico por exercício. Exportar e importar backup em JSON. Treino em andamento da
   versão 1 é salvo como concluído na primeira abertura da 2.0.
 
@@ -122,9 +126,9 @@ A ficha sai de `js/program.js`, então muda junto com o app.
 | Escolhido | PWA sem dependências, sem build de framework, em GitHub Pages. |
 | Escala | 1 pessoa, 1 aparelho. Quebra com 2 aparelhos (sem sincronização) e se o Safari apagar os dados (por isso o backup e o `storage.persist()`). Outro mantenedor lê em uma tarde: 3 arquivos de JS. |
 | Identidade | Nenhuma. Sem login. |
-| Dados | localStorage `treino.v1` no aparelho, backup JSON com versão de esquema. |
+| Dados | localStorage `treino.v1` no aparelho, backup JSON com versão de esquema (2 desde a 2.1; o 1 sobe sem perda). |
 | Operação | Arquivos estáticos. Atualiza ao abrir com sinal. |
-| Integração | Nenhuma. O Apple Watch roda à parte. |
+| Integração | App Saúde por um atalho do iOS que copia texto; o app cola. Um app web não lê o HealthKit direto. |
 | Saída | Exportar JSON e apagar o repositório. |
 
 ## Arquivos

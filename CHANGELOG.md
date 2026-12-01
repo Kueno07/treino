@@ -2,6 +2,27 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões em semver.
 
+## [2.1.0] - 2026-12-01
+
+Cruza a balança e o Apple Watch pelo app Saúde.
+
+### Adicionado
+- Atalho do iOS "Treino: Saúde" (roteiro em `ATALHO-SAUDE.md`): copia 30 dias de peso, gordura, FC de
+  repouso, sono, FC e energia ativa. No app: Colar dados do Saúde (tela inicial e Ajustes) ou Importar
+  arquivo do Saúde.
+- Prontidão na tela inicial: sono abaixo de 6 h ou FC de repouso 5 bpm acima da média de 14 dias pede
+  para manter a carga da última vez. Só avisa; a sugestão de carga não muda.
+- FC média e kcal de cada treino, casadas pelo horário da sessão, no histórico.
+- Histórico → Corpo: peso com média de 7 dias, resumo por semana (volume por grupo, volume por kg de
+  corpo, peso, gordura, FC de repouso, sono, FC e kcal) e sono nos treinos com e sem progresso.
+
+### Mudado
+- Esquema dos dados 1 → 2: a loja ganhou `health`. Backup da 2.0 (esquema 1) continua importando.
+
+### Corrigido
+- Loja de outro esquema era apagada em silêncio na abertura. Agora o esquema 1 sobe sem perda, e uma
+  loja desconhecida é guardada à parte (`treino.v1.guardado`) antes de o app começar do zero.
+
 ## [2.0.1] - 2026-12-01
 
 ### Corrigido

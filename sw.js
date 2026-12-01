@@ -1,5 +1,5 @@
 // GERADO por tools/build.mjs. Não edite à mão.
-const VERSION = 'cbbb616ea5';
+const VERSION = 'b7cb04e799';
 const CACHE = 'treino-' + VERSION;
 const FILES = [
   "./",

@@ -1,41 +1,36 @@
 # Handoff: onde o projeto parou (2026-12-01)
 
-Para o agente que continua no PC pessoal. Leia junto com `AGENTS.md`, `README.md` e `CHANGELOG.md`.
+Para o agente que continua. Leia junto com `AGENTS.md`, `README.md` e `CHANGELOG.md`.
 
 ## Estado
 
-- Versão 2.0.1. 51 testes passando (`node --test tests/*.test.mjs`).
-- Programa ABCD por grupo muscular, 4 dias por semana: A peito e tríceps, B pernas (quadríceps),
-  C costas e bíceps, D ombro, glúteo e posterior. Cada grupo tem um cardápio ("faz 3 de 5"). Ele
-  escolhe a ordem e os exercícios. O app age como coach: sugere repetir, marca exercício parado
-  e propõe troca e deload.
-- Até agora o app rodava como artefato no claude.ai (`tools/build-artifact.mjs`). O backup lá salva
-  o arquivo `.json` pela permissão de downloads do Claude.
-- O git começa do zero aqui. O repositório e o commit ainda não existem.
+- Versão 2.1.0. 64 testes passando (`node --test tests/*.test.mjs`), também em UTC, Tóquio, Los Angeles
+  e Berlim (a lógica de saúde usa o dia local).
+- Publicado em `https://kueno07.github.io/treino/` (repositório `Kueno07/treino`, conta pessoal).
+  `tools\publicar-pages.ps1 -Conta Kueno07` reenvia: testes, commit, tag `v<versão>`, push e espera o Pages.
+- Programa ABCD por grupo muscular, 4 dias por semana, cardápio por grupo, coach que sugere repetir,
+  marca exercício parado e propõe deload.
+- 2.1: dados do app Saúde por um atalho do iOS (`ATALHO-SAUDE.md`). O atalho copia JSON; o app cola.
+  Esquema dos dados 2 (`health` na loja). `upgradeStore` sobe o esquema 1 sem perda.
 
-## Próximo passo 1: publicar
+## Falta conferir no iPhone (ninguém viu ainda)
 
-`powershell -ExecutionPolicy Bypass -File tools\publicar-pages.ps1 -Conta <login> -Simular`, depois
-sem `-Simular`. O script cria o repositório público `treino`, faz commit e tag, envia, liga o
-GitHub Pages e espera `https://<login>.github.io/treino/` responder. Ele recusa conta da NETZSCH.
-O login do `gh` é aprovado pelo dono da conta. Nunca digite senha nem código por ele.
+- O atalho foi escrito sem um iPhone à mão. Conferir com o dono, na primeira vez que ele montar:
+  - nomes das ações e dos tipos em pt-BR;
+  - se "Encontrar Amostras de Saúde" tem "Agrupar por: Hora" para FC e Energia Ativa;
+  - o texto que "Valor" devolve para Análise do Sono ("Núcleo", "REM", "Acordado", ou número).
+    O app aceita texto e número (0 = na cama, 2 = acordado ficam fora), mas um nome novo de fase
+    "acordado" precisa entrar em `SONO_FORA` em `js/logic.js`, com teste.
+- O balão "Colar" do iPhone ao tocar em Colar dados do Saúde (`navigator.clipboard.readText`). Se falhar,
+  o app abre uma caixa para colar à mão.
 
-Depois de publicar: o histórico está no iPhone, dentro do artefato. Peça a ele dois toques:
-artefato → Ajustes → Salvar arquivo de backup; app novo → Ajustes → Importar backup.
+## Próximos passos possíveis (só com o ok dele)
 
-## Próximo passo 2: versão 2.1, cruzar saúde (só com o ok dele)
-
-Pedido dele: "algo que sabe minhas respostas e analise tudo. Tenho o app da balança e o do Apple
-Watch. Dá para cruzar?"
-
-- Um app web não lê o HealthKit. O caminho proposto é este: a balança e o Watch gravam no app
-  Saúde; um atalho do iOS (Atalhos) exporta peso, % de gordura, FC de repouso, FC e calorias dos
-  treinos num JSON; o app importa esse arquivo.
-- Cruzamentos: peso do corpo contra carga e volume por grupo, FC média por sessão, dias de rendimento
-  baixo contra sono e FC de repouso, e tendência semanal.
-- Ainda falta decidir o formato do JSON do atalho e se o atalho roda sozinho (automação diária) ou
-  por toque. O arquivo do atalho precisa ser gerado e entregue a ele pronto para instalar.
-- Muda o formato dos dados: suba `schemaVersion` e trate o backup antigo em `validateBackup`.
+- Atalho pronto para instalar, em vez de montar: precisa de um Mac (`shortcuts sign`). Ele ainda não disse
+  se tem acesso a um.
+- Automação diária do atalho (Atalhos → Automação → Hora do Dia). Ainda pede o toque em Colar no app,
+  porque um app web não lê a área de transferência sem toque.
+- Deixar o coach ajustar a carga pela prontidão. Na 2.1 ele só avisa, por decisão.
 
 ## Como ele trabalha
 
@@ -44,3 +39,4 @@ Watch. Dá para cruzar?"
 - Projeto pessoal: sem marca de empresa, sem selo de IA, sem regras do trabalho.
 - Ele quer um coach, não uma ficha fixa: liberdade de ordem, com sugestões e alertas.
 - Sobe a versão e escreve o CHANGELOG a cada entrega. Rode o build e os testes antes de publicar.
+- O login do `gh` é aprovado pelo dono da conta. Nunca digite senha nem código por ele.

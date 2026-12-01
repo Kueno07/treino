@@ -3,6 +3,8 @@ import { MOVES, WORKOUTS, PHASES } from './program.js';
 import {
   SCHEMA_VERSION, PROGRAM, LETTERS, finished, weekNumber, phaseFor, nextWorkout, groupOf, rxFor, targetFor,
   historyOf, workSets, topLoad, coachPicks, suggestFor, warmupFor, deloadStatus, validateBackup, migrateStore,
+  upgradeStore, emptyHealth, parseHealth, mergeHealth, readiness, weeklySummary, weightSeries, recoveryVsProgress,
+  hm, keyDate, dayKey,
 } from './logic.js';
 
 const KEY = 'treino.v1';
@@ -21,22 +23,32 @@ const $toast = document.getElementById('toast');
 
 // ---------- estado ----------
 function emptyStore() {
-  return { schemaVersion: SCHEMA_VERSION, sessions: [], current: null,
+  return { schemaVersion: SCHEMA_VERSION, sessions: [], current: null, health: emptyHealth(),
     settings: { phaseOverride: null, lastDeloadAt: null, deloadLeft: 0, sound: true } };
 }
 function normalize(s) {
-  return { ...emptyStore(), ...s, settings: { ...emptyStore().settings, ...s.settings } };
+  return { ...emptyStore(), ...s, settings: { ...emptyStore().settings, ...s.settings }, health: { ...emptyHealth(), ...s.health } };
 }
 let bootNote = null;
+let bootSave = false; // grava de volta só o que foi migrado; loja desconhecida não é sobrescrita
 function load() {
+  let raw = null;
   try {
-    const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && s.schemaVersion === SCHEMA_VERSION) {
+    raw = localStorage.getItem(KEY);
+    const parsed = JSON.parse(raw);
+    const s = upgradeStore(parsed); // esquema 1 sobe para 2 sem perder treinos
+    if (s) {
       const m = migrateStore(normalize(s));
       bootNote = m.note;
+      bootSave = !!m.note || parsed.schemaVersion !== SCHEMA_VERSION;
       return m.store;
     }
   } catch { /* cai no vazio */ }
+  // Loja que este app não entende (versão mais nova ou corrompida): guarda à parte antes de começar do zero.
+  if (raw) {
+    try { if (!localStorage.getItem(KEY + '.guardado')) localStorage.setItem(KEY + '.guardado', raw); } catch { /* sem espaço */ }
+    bootNote = 'Os dados salvos são de outra versão do app. Guardei uma cópia; importe um backup para continuar.';
+  }
   return emptyStore();
 }
 let store = load();
@@ -44,11 +56,12 @@ function save() {
   try { localStorage.setItem(KEY, JSON.stringify(store)); }
   catch { toast('Não consegui salvar no aparelho. Exporte um backup.'); }
 }
-if (bootNote) save();
+if (bootSave) save();
 
 let view = store.current ? (store.current.open ? 'exercise' : 'day') : 'home';
 let homePick = null; // letra escolhida nos chips da tela inicial
 let histMove = null;
+let histTab = 'treinos'; // 'treinos' | 'corpo'
 let imgTimer = null;
 let restTimer = null;
 let draft = null; // valores do editor da série atual
@@ -208,12 +221,12 @@ function finishSession() {
 
 // Diálogo na tela. confirm() e prompt() não abrem dentro do Claude (Artifact).
 // field: null = só confirmar; 'input' = número; 'area' = texto longo.
-function ask(text, { field = null, value = '', ok = 'Confirmar', danger = false, readonly = false } = {}) {
+function ask(text, { field = null, value = '', ok = 'Confirmar', danger = false, readonly = false, placeholder = 'Cole o backup aqui' } = {}) {
   return new Promise((resolve) => {
     const d = document.createElement('div');
     d.className = 'dlg'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true');
     const f = field === 'input' ? `<input id="dlgField" inputmode="decimal" autocomplete="off" value="${esc(value)}">`
-      : field === 'area' ? `<textarea id="dlgField" rows="6" ${readonly ? 'readonly' : ''} placeholder="Cole o backup aqui">${esc(value)}</textarea>` : '';
+      : field === 'area' ? `<textarea id="dlgField" rows="6" ${readonly ? 'readonly' : ''} placeholder="${esc(placeholder)}">${esc(value)}</textarea>` : '';
     d.innerHTML = `<div class="dlg-box"><p>${esc(text)}</p>${f}
       <div class="dlg-row">${readonly ? '' : '<button class="btn ghost" data-r="0">Cancelar</button>'}<button class="btn ${danger ? 'danger' : 'primary'}" data-r="1">${esc(ok)}</button></div></div>`;
     document.body.append(d);
@@ -344,6 +357,14 @@ function homeView() {
     banners += `<div class="banner"><b>Hora de uma semana leve.</b> ${esc(ds.reason)}
       <button class="btn" style="margin-top:10px" data-a="deload-start">Fazer semana leve (${P.perWeek} treinos)</button></div>`;
   }
+  const rd = readiness(store.health, now);
+  if (rd) {
+    banners += `<div class="banner ${rd.ok ? 'info' : ''}"><b>${rd.ok ? 'Recuperado.' : 'Recuperação baixa.'}</b> ${esc(rd.text)}</div>`;
+  }
+  const imp = store.health.importadoEm;
+  const healthNote = imp
+    ? `Saúde importado ${dayKey(imp) === dayKey(now) ? 'hoje' : `em ${fmtDate(imp)}`}${!rd ? '. Rode o atalho e cole de novo para o coach ver o sono de hoje' : ''}.`
+    : 'Rode o atalho "Treino: Saúde" e cole aqui para o coach ver sono, FC de repouso e peso.';
 
   const chips = `<div class="chips" role="group" aria-label="Escolher o dia">${LETTERS.map((l) =>
     `<button class="${l === w ? 'on' : ''}" data-a="pick" data-v="${l}" aria-pressed="${l === w}"><b>${l}</b><span>${esc(shortName(l))}</span></button>`).join('')}</div>`;
@@ -373,7 +394,9 @@ function homeView() {
   ${c ? '' : `<section class="card"><h3 style="margin-bottom:6px">O que tem no treino ${w}</h3>
     <p class="muted small" style="margin:0 0 4px">Você escolhe a ordem. Abaixo, o que o coach sugere em cada grupo.</p><ul class="list">${list}</ul></section>`}
   <section class="card"><div class="row"><div style="font-size:28px">⌚</div><div class="grow small">
-    No Apple Watch, abra <b>Treino de força tradicional</b> ao começar. Ele mede tempo, calorias e frequência; este app cuida das cargas.</div></div></section>
+    No Apple Watch, abra <b>Treino de força tradicional</b> ao começar. Ele mede tempo, calorias e frequência; este app cuida das cargas.</div></div>
+    <p class="muted small" style="margin:12px 0 0">${esc(healthNote)}</p>
+    <button class="btn ghost" style="margin-top:10px" data-a="health-paste">Colar dados do Saúde</button></section>
   <section class="card small muted">RIR = repetições que ainda sobrariam. RIR ${P.rir}: pare quando ainda daria para fazer mais ${P.rir} com boa técnica.</section>
   ${c ? '' : `<div class="bar" style="bottom:calc(64px + var(--safe-b))"><div class="inner"><button class="btn primary main" data-a="start" data-v="${w}">Começar treino ${w}</button></div></div>`}
   ${tabs('home')}`;
@@ -557,9 +580,20 @@ function summaryView() {
 }
 
 // ---------- histórico ----------
+function histSeg() {
+  return `<div class="seg" role="group" aria-label="Ver">${[['treinos', 'Treinos'], ['corpo', 'Corpo']].map(([v, l]) =>
+    `<button class="${histTab === v ? 'on' : ''}" data-a="hist-tab" data-v="${v}" aria-pressed="${histTab === v}">${l}</button>`).join('')}</div>`;
+}
+function sessionHealthLine(s) {
+  const m = store.health.porSessao[s.id];
+  if (!m) return '';
+  const parts = [m.fcMedia != null ? `♥ ${m.fcMedia}` : null, m.kcal != null ? `${m.kcal} kcal` : null].filter(Boolean);
+  return parts.length ? ` · ${parts.join(' · ')}` : '';
+}
 function historyView() {
+  if (histTab === 'corpo') return bodyView();
   const done = finished(store.sessions).slice().reverse();
-  if (!done.length) return `<header class="top"><h1>Histórico</h1></header><div class="empty">Nenhum treino salvo ainda.</div>${tabs('history')}`;
+  if (!done.length) return `<header class="top"><h1>Histórico</h1></header>${histSeg()}<div class="empty">Nenhum treino salvo ainda.</div>${tabs('history')}`;
   const moveIds = [...new Set(done.flatMap((s) => s.entries.map((e) => e.move)))]
     .filter((m) => ['load', 'time'].includes(MOVES[m]?.kind));
   if (!histMove || !moveIds.includes(histMove)) histMove = moveIds[0];
@@ -569,10 +603,11 @@ function historyView() {
     const name = WORKOUTS[s.workout] && s.program === PROGRAM ? ` · ${esc(WORKOUTS[s.workout].name)}` : '';
     return `<li class="hist-item"><div class="badge">${s.workout}</div><div class="grow">
       <div class="t">${fmtDate(s.finishedAt)} · Treino ${s.workout}${name}${s.deload ? ' · leve' : ''}</div>
-      <div class="muted small">${n} séries · fase ${s.phase}</div></div></li>`;
+      <div class="muted small">${n} séries · fase ${s.phase}${sessionHealthLine(s)}</div></div></li>`;
   }).join('');
   return `
   <header class="top"><h1>Histórico</h1><span class="pill">${done.length} treinos</span></header>
+  ${histSeg()}
   <section class="card">${histMove ? `<select class="field" data-a="hist-move" aria-label="Exercício">${opts}</select>${chart(histMove)}` : '<div class="empty">Sem exercício com carga ainda.</div>'}</section>
   <section class="card"><ul class="list">${items}</ul></section>
   ${tabs('history')}`;
@@ -603,6 +638,91 @@ function chart(moveId) {
     <div class="muted small">${pts.length} registro(s). ${pts.length > 1 ? `Desde o primeiro: ${diff >= 0 ? '+' : ''}${kg(Math.round(diff * 10) / 10)} ${unit}.` : ''} ${kind === 'load' ? 'Carga da série mais pesada.' : 'Maior série.'}</div>`;
 }
 
+// ---------- corpo: cruzamento com o Saúde ----------
+const tons = (kgs) => `${kg(Math.round(kgs / 100) / 10)} t`;
+
+function bodyView() {
+  const now = new Date(), h = store.health;
+  const ws = weightSeries(h, now);
+  const weeks = weeklySummary(store.sessions, h, now).filter((w) => w.treinos || w.peso != null || w.sono != null || w.fcRepouso != null);
+  const head = `<header class="top"><h1>Histórico</h1></header>${histSeg()}`;
+  if (!h.importadoEm && !weeks.length) {
+    return `${head}<div class="empty">Sem dados do Saúde ainda.<br>Rode o atalho "Treino: Saúde" e toque em Colar dados do Saúde.</div>${tabs('history')}`;
+  }
+
+  let weight = '';
+  if (ws.length) {
+    const last = ws[ws.length - 1];
+    const cut = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 28));
+    const old = [...ws].reverse().find((p) => p.dia <= cut);
+    const diff = old ? Math.round((last.media7 - old.media7) * 10) / 10 : null;
+    weight = `<section class="card"><h3>Peso</h3>${weightChart(ws)}
+      <div class="muted small">Média de 7 dias: <b class="num">${kg(last.media7)} kg</b>${diff != null ? `, ${diff >= 0 ? '+' : ''}${kg(diff)} kg em 4 semanas` : ''}. Pontos: pesagens; linha: média.</div></section>`;
+  }
+
+  const items = weeks.map((w) => {
+    const grupos = Object.entries(w.porGrupo).sort((a, b) => b[1] - a[1]).map(([g, v]) => `${esc(g)} ${tons(v)}`).join(' · ');
+    const corpo = [w.peso != null ? `peso ${kg(w.peso)} kg` : null, w.gordura != null ? `gordura ${kg(w.gordura)}%` : null,
+      w.fcRepouso != null ? `FC repouso ${Math.round(w.fcRepouso)}` : null, w.sono != null ? `sono ${hm(w.sono)}` : null].filter(Boolean).join(' · ');
+    const treino = [w.fcTreino != null ? `FC no treino ${w.fcTreino}` : null, w.kcal != null ? `${w.kcal} kcal` : null].filter(Boolean).join(' · ');
+    return `<li><div class="grow"><div class="t">Semana de ${fmtDate(keyDate(w.inicio))} · ${w.treinos} treino${w.treinos === 1 ? '' : 's'}</div>
+      ${w.volume ? `<div class="small">Volume ${tons(w.volume)}${w.volumePorKg ? ` · ${w.volumePorKg} kg por kg de corpo` : ''}</div>` : ''}
+      ${grupos ? `<div class="small muted">${grupos}</div>` : ''}
+      ${corpo ? `<div class="small muted">${corpo}</div>` : ''}
+      ${treino ? `<div class="small muted">${treino}</div>` : ''}</div></li>`;
+  }).join('');
+
+  const rv = recoveryVsProgress(store.sessions, h);
+  const fcTxt = rv.sim.fcRepouso != null && rv.nao.fcRepouso != null
+    ? ` FC de repouso nesses dias: ${Math.round(rv.sim.fcRepouso)} contra ${Math.round(rv.nao.fcRepouso)}.` : '';
+  const rec = rv.sim.n >= 3 && rv.nao.n >= 3
+    ? `<section class="card"><h3>Sono e progresso</h3><p class="small" style="margin:6px 0 0">Nos ${rv.sim.n} treinos em que você progrediu nos compostos, dormiu em média <b>${hm(rv.sim.sono)}</b> na noite anterior. Nos ${rv.nao.n} sem progresso, <b>${hm(rv.nao.sono)}</b>.${fcTxt}</p></section>`
+    : `<section class="card small muted">Sono e progresso: aparece com 3 treinos com progresso e 3 sem, todos com sono registrado (agora ${rv.sim.n} e ${rv.nao.n}).</section>`;
+
+  return `${head}${weight}
+  ${items ? `<section class="card"><h3>Por semana</h3><ul class="list">${items}</ul></section>` : ''}
+  ${rec}
+  ${tabs('history')}`;
+}
+
+function weightChart(ws) {
+  const W = 340, H = 170, L = 36, R = 12, T = 18, B = 26;
+  const vs = ws.flatMap((p) => [p.v, p.media7]);
+  let lo = Math.min(...vs), hi = Math.max(...vs);
+  if (hi - lo < 2) { const c = (hi + lo) / 2; lo = c - 1; hi = c + 1; }
+  const pad = (hi - lo) * 0.1; lo -= pad; hi += pad;
+  const t0 = keyDate(ws[0].dia).getTime(), t1 = keyDate(ws[ws.length - 1].dia).getTime();
+  const x = (k) => (t1 === t0 ? (L + W - R) / 2 : L + ((keyDate(k).getTime() - t0) / (t1 - t0)) * (W - L - R));
+  const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  const grid = [lo, (lo + hi) / 2, hi].map((g) => `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(g)}" y2="${y(g)}"/><text x="2" y="${y(g) + 4}">${kg(Math.round(g * 10) / 10)}</text>`).join('');
+  const line = ws.map((p, i) => `${i ? 'L' : 'M'}${x(p.dia).toFixed(1)},${y(p.media7).toFixed(1)}`).join(' ');
+  const dots = ws.map((p) => `<circle class="pt dim" cx="${x(p.dia).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="2.5"><title>${fmtDate(keyDate(p.dia))}: ${kg(p.v)} kg</title></circle>`).join('');
+  const labels = `<text x="${L}" y="${H - 6}">${fmtDate(keyDate(ws[0].dia))}</text>${ws.length > 1 ? `<text x="${W - R}" y="${H - 6}" text-anchor="end">${fmtDate(keyDate(ws[ws.length - 1].dia))}</text>` : ''}`;
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Peso por dia e média de 7 dias">${grid}${dots}<path class="ln" d="${line}"/>${labels}</svg>`;
+}
+
+// ---------- saúde: importação ----------
+// chamado direto no clique: o iPhone só libera a área de transferência assim (mostra o balão "Colar")
+async function pasteHealth() {
+  let text = '';
+  try { text = await navigator.clipboard.readText(); } catch { text = ''; }
+  if (!/^\s*\{/.test(text || '')) {
+    text = await ask('Cole aqui o texto que o atalho copiou.', { field: 'area', ok: 'Importar', placeholder: 'Cole o texto do atalho aqui' });
+  }
+  if (text) importHealthText(text);
+}
+
+function importHealthText(text) {
+  let obj; try { obj = JSON.parse(text); } catch { return toast('Isso não é o texto do atalho do Saúde.', 3500); }
+  const got = parseHealth(obj);
+  if (got.erro) return toast(got.erro, 4500);
+  const { health, matched } = mergeHealth(store.health, got, store.sessions);
+  store.health = health; save();
+  const n = (o) => Object.keys(o).length;
+  toast(`Saúde: ${n(got.peso)} dias de peso, ${n(got.sono)} noites, ${matched} treino(s) com FC.`, 4500);
+  render();
+}
+
 // ---------- ajustes ----------
 function settingsView() {
   const s = store.settings, ov = s.phaseOverride;
@@ -615,6 +735,12 @@ function settingsView() {
   <section class="card"><div class="row"><div class="grow"><h3>Som no fim do descanso</h3><p class="muted small" style="margin:4px 0 0">No iPhone a vibração não funciona em app web; o aviso é som e tela piscando.</p></div>
     <button class="btn ${s.sound ? 'primary' : ''}" style="width:auto;padding:0 18px" data-a="sound">${s.sound ? 'Ligado' : 'Desligado'}</button></div>
     <button class="btn ghost" style="margin-top:12px" data-a="test-beep">Testar som</button></section>
+  <section class="card stack"><h3>Saúde: balança e Apple Watch</h3><p class="muted small" style="margin:0">O atalho "Treino: Saúde" copia peso, gordura, FC de repouso, sono, FC e calorias dos últimos 30 dias. Rode o atalho e cole aqui.
+    ${store.health.importadoEm ? `Última importação: ${fmtDate(store.health.importadoEm)}. Guardados: ${Object.keys(store.health.peso).length} dias de peso, ${Object.keys(store.health.sono).length} noites, ${Object.keys(store.health.porSessao).length} treinos com FC.` : 'Nada importado ainda.'}</p>
+    <button class="btn" data-a="health-paste">Colar dados do Saúde</button>
+    <button class="btn ghost" data-a="health-import">Importar arquivo do Saúde</button>
+    <input type="file" id="healthFile" accept="application/json,.json,text/plain,.txt" hidden>
+    ${store.health.importadoEm ? '<button class="btn ghost" data-a="health-clear">Apagar dados de saúde</button>' : ''}</section>
   <section class="card stack"><h3>Backup</h3><p class="muted small" style="margin:0">${EMBED
     ? 'Os dados ficam só neste aparelho. Copie o backup de vez em quando e guarde numa nota ou e-mail para você.'
     : 'Os dados ficam só neste iPhone. Exporte de vez em quando e guarde no Arquivos ou iCloud Drive.'}</p>
@@ -665,7 +791,7 @@ async function restoreFromText(text) {
   const err = validateBackup(obj);
   if (err) return toast(err, 4000);
   if (!(await ask(`Substituir os dados deste aparelho por ${obj.sessions.length} treinos do backup?`, { ok: 'Substituir', danger: true }))) return;
-  const m = migrateStore(normalize(obj));
+  const m = migrateStore(normalize(upgradeStore(obj))); // backup da 2.0 (esquema 1) sobe para o 2
   store = m.store;
   delete store.exportedAt; save(); hideRest(); toast(m.note || 'Backup importado.', 3500); go('home');
 }
@@ -728,6 +854,13 @@ $app.addEventListener('click', (ev) => {
     case 'copy': copyBackup(); break;
     case 'paste': ask('Cole o texto do backup.', { field: 'area', ok: 'Importar' }).then((t) => { if (t) restoreFromText(t); }); break;
     case 'import': $app.querySelector('#importFile').click(); break;
+    case 'health-paste': pasteHealth(); break;
+    case 'health-import': $app.querySelector('#healthFile').click(); break;
+    case 'health-clear':
+      ask('Apagar os dados do Saúde guardados no app? Os treinos ficam.', { ok: 'Apagar', danger: true })
+        .then((y) => { if (y) { store.health = emptyHealth(); save(); render(); } });
+      break;
+    case 'hist-tab': histTab = b.dataset.v === 'corpo' ? 'corpo' : 'treinos'; render(); break;
     case 'reset':
       ask('Apagar todos os treinos deste aparelho?', { ok: 'Apagar', danger: true })
         .then((y) => y && ask('Tem certeza? Não dá para desfazer sem um backup.', { ok: 'Apagar tudo', danger: true }))
@@ -739,6 +872,11 @@ $app.addEventListener('click', (ev) => {
 $app.addEventListener('change', (ev) => {
   if (ev.target.dataset.a === 'hist-move') { histMove = ev.target.value; render(); }
   if (ev.target.id === 'importFile' && ev.target.files[0]) importBackup(ev.target.files[0]);
+  if (ev.target.id === 'healthFile' && ev.target.files[0]) {
+    const r = new FileReader();
+    r.onload = () => importHealthText(String(r.result));
+    r.readAsText(ev.target.files[0]);
+  }
 });
 $rest.addEventListener('click', (ev) => {
   const b = ev.target.closest('[data-a]'); if (!b) return;

@@ -390,8 +390,9 @@ test('todo grupo de carga tem pelo menos um composto para abrir', () => {
 });
 
 test('backup: valida versão e formato; A a D valem, E não', () => {
-  assert.equal(L.validateBackup({ schemaVersion: 1, sessions: [] }), null);
-  assert.match(L.validateBackup({ schemaVersion: 2, sessions: [] }), /Versão/);
+  assert.equal(L.validateBackup({ schemaVersion: 1, sessions: [] }), null); // backup da 2.0 (artefato)
+  assert.equal(L.validateBackup({ schemaVersion: 2, sessions: [] }), null);
+  assert.match(L.validateBackup({ schemaVersion: 3, sessions: [] }), /Versão.*Atualize/);
   assert.match(L.validateBackup({ schemaVersion: 1 }), /lista/);
   assert.equal(L.validateBackup({ schemaVersion: 1, sessions: [{ id: 'x', workout: 'D', entries: [] }] }), null);
   assert.match(L.validateBackup({ schemaVersion: 1, sessions: [{ id: 'x', workout: 'E', entries: [] }] }), /inválido/);
@@ -447,4 +448,206 @@ test('migração: treino em andamento do 2.0 e loja vazia passam intactos', () =
   assert.equal(store.current, cur);
   assert.equal(note, null);
   assert.equal(L.migrateStore({ schemaVersion: 1, sessions: [] }).note, null);
+});
+
+// ---------- esquema 2 (2.1) ----------
+test('esquema 1 sobe para 2 sem perder treinos (o app apagava a loja de outra versão)', () => {
+  const v1 = V12();
+  const up = L.upgradeStore(v1);
+  assert.equal(up.schemaVersion, 2);
+  assert.equal(up.sessions.length, 2);
+  assert.deepEqual(up.sessions, v1.sessions);
+  assert.deepEqual(up.health, L.emptyHealth());
+  assert.equal(L.validateBackup(up), null);
+  // a migração do treino em andamento continua valendo depois da subida
+  assert.equal(L.migrateStore(up).store.sessions.length, 3);
+});
+
+test('esquema 2 mantém a saúde; esquema desconhecido devolve null', () => {
+  const h = { ...L.emptyHealth(), peso: { '2026-01-05': 82 } };
+  assert.equal(L.upgradeStore({ schemaVersion: 2, sessions: [], health: h }).health.peso['2026-01-05'], 82);
+  assert.deepEqual(L.upgradeStore({ schemaVersion: 2, sessions: [] }).health, L.emptyHealth());
+  assert.equal(L.upgradeStore({ schemaVersion: 3, sessions: [] }), null);
+  assert.equal(L.upgradeStore(null), null);
+});
+
+// ---------- saúde: leitura do atalho ----------
+const at = (day, h, m = 0) => new Date(2026, 0, day, h, m).toISOString();
+
+test('saúde: números e datas como o Atalhos escreve', () => {
+  assert.equal(L.parseNum('82,4 kg'), 82.4);
+  assert.equal(L.parseNum('82.4'), 82.4);
+  assert.equal(L.parseNum(82.4), 82.4);
+  assert.equal(L.parseNum('1.234,5 kcal'), 1234.5);
+  assert.equal(L.parseNum('21,3%'), 21.3);
+  assert.equal(L.parseNum('Core'), null);
+  assert.equal(L.parseNum(''), null);
+  // só a data vale meia-noite local, não UTC (senão cairia no dia anterior no Brasil)
+  assert.equal(L.dayKey(L.parseWhen('2026-01-05')), '2026-01-05');
+  assert.equal(L.parseWhen('ontem'), null);
+  assert.equal(L.hm(359.6), '6h00');
+  assert.equal(L.hm(310), '5h10');
+});
+
+test('saúde: recusa backup de treino e atalho vazio', () => {
+  assert.match(L.parseHealth({ schemaVersion: 2, sessions: [] }).erro, /atalho/);
+  assert.match(L.parseHealth(null).erro, /atalho/);
+  assert.match(L.parseHealth({ saude: 1, peso: [], sono: [] }).erro, /nenhum dado/);
+  assert.equal(L.parseHealth({ saude: '1', peso: [{ ini: at(5, 7), v: '82' }] }).erro, undefined);
+});
+
+test('saúde: média por dia de peso, gordura em fração ou %, FC de repouso', () => {
+  const g = L.parseHealth({ saude: 1,
+    peso: [{ ini: at(5, 7), v: '82,0 kg' }, { ini: at(5, 21), v: '83,0 kg' }, { ini: at(6, 7), v: 81.6 }, { ini: 'lixo', v: 90 }],
+    gordura: [{ ini: at(5, 7), v: '0,213' }, { ini: at(6, 7), v: '21,1%' }],
+    fcRepouso: [{ ini: at(5, 8), v: '58' }] });
+  assert.deepEqual(g.peso, { '2026-01-05': 82.5, '2026-01-06': 81.6 });
+  assert.deepEqual(g.gordura, { '2026-01-05': 21.3, '2026-01-06': 21.1 });
+  assert.deepEqual(g.fcRepouso, { '2026-01-05': 58 });
+});
+
+test('sono: Watch e iPhone sobrepostos contam uma vez, acordado fica fora, noite cortada da janela sai', () => {
+  const g = L.parseHealth({ saude: 1, sono: [
+    // noite que acorda dia 5: a primeira do arquivo, pode estar cortada
+    { ini: at(4, 23), fim: at(5, 7), v: 'Core' },
+    // noite que acorda dia 6: 23h30–2h00 e 2h20–6h30 = 400 min; o trecho do Watch 0h–1h já está dentro
+    { ini: at(5, 23, 30), fim: at(6, 2), v: 'Core' },
+    { ini: at(6, 0), fim: at(6, 1), v: 'Dormindo' },
+    { ini: at(6, 2), fim: at(6, 2, 20), v: 'Acordado' },
+    { ini: at(6, 2, 20), fim: at(6, 6, 30), v: 'REM' },
+    { ini: at(5, 22), fim: at(6, 7), v: 'Na cama' },
+    // noite que acorda dia 7: começa antes da meia-noite e conta para o dia 7
+    { ini: at(6, 22), fim: at(6, 23, 50), v: 'Core' },
+    { ini: at(7, 0, 10), fim: at(7, 5), v: 3 },
+    { ini: at(7, 5), fim: at(7, 5, 30), v: 2 }, // 2 = acordado em número
+  ] });
+  assert.deepEqual(g.sono, { '2026-01-06': 400, '2026-01-07': 400 });
+});
+
+// ---------- saúde: treino, junção e prontidão ----------
+test('FC e kcal do treino pelo horário da sessão: amostra por hora conta pela parte dentro', () => {
+  const ses = session('A', 0, []); // 5/jan 19h00–19h45
+  const g = L.parseHealth({ saude: 1,
+    fc: [{ ini: at(5, 18), fim: at(5, 19), v: '70' }, { ini: at(5, 19), fim: at(5, 20), v: '120' }],
+    energia: [{ ini: at(5, 19), fim: at(5, 20), v: '400 kcal' }, { ini: at(5, 21), fim: at(5, 22), v: '90' }] });
+  assert.deepEqual(L.sessionHealth(ses, g.fc, g.energia), { fcMedia: 120, kcal: 300 });
+  // amostras pontuais: só as de dentro
+  const p = L.parseHealth({ saude: 1, fc: [{ ini: at(5, 19, 10), v: 110 }, { ini: at(5, 19, 30), v: 130 }, { ini: at(5, 20, 30), v: 90 }] });
+  assert.deepEqual(L.sessionHealth(ses, p.fc, p.energia), { fcMedia: 120, kcal: null });
+  assert.equal(L.sessionHealth(session('B', 3, []), g.fc, g.energia), null);
+});
+
+test('junção: dia novo substitui o mesmo dia, dias antigos ficam, treinos ganham FC e kcal', () => {
+  const ses = [session('A', 0, []), session('B', 2, [])];
+  const old = { ...L.emptyHealth(), peso: { '2026-01-01': 83, '2026-01-05': 90 }, porSessao: { velho: { fcMedia: 100, kcal: 200 } } };
+  const g = L.parseHealth({ saude: 1, peso: [{ ini: at(5, 7), v: '82,4' }],
+    fc: [{ ini: at(5, 19), fim: at(5, 20), v: '118' }] });
+  const now = new Date(2026, 0, 8, 7);
+  const { health, matched } = L.mergeHealth(old, g, ses, now);
+  assert.deepEqual(health.peso, { '2026-01-01': 83, '2026-01-05': 82.4 });
+  assert.equal(matched, 1);
+  assert.deepEqual(health.porSessao[ses[0].id], { fcMedia: 118, kcal: null });
+  assert.ok(health.porSessao.velho);
+  assert.equal(health.importadoEm, now.toISOString());
+  assert.deepEqual(old.peso, { '2026-01-01': 83, '2026-01-05': 90 }); // não muda a loja de entrada
+});
+
+test('prontidão: sono curto e FC de repouso acima da média avisam; com pouca base, a FC não avisa', () => {
+  const now = new Date(2026, 0, 20, 17);
+  const fcRepouso = {};
+  for (let d = 5; d <= 19; d++) fcRepouso[`2026-01-${String(d).padStart(2, '0')}`] = 58;
+  const bad = L.readiness({ fcRepouso: { ...fcRepouso, '2026-01-20': 64 }, sono: { '2026-01-20': 310 } }, now);
+  assert.equal(bad.ok, false);
+  assert.equal(bad.base, 58);
+  assert.match(bad.text, /dormiu 5h10/);
+  assert.match(bad.text, /64, 6 acima/);
+  assert.match(bad.text, /carga da última vez/);
+
+  const good = L.readiness({ fcRepouso: { ...fcRepouso, '2026-01-20': 60 }, sono: { '2026-01-20': 420 } }, now);
+  assert.equal(good.ok, true);
+  assert.match(good.text, /Dormiu 7h00, FC de repouso 60/);
+
+  // FC de ontem vale quando hoje ainda não mediu
+  assert.equal(L.readiness({ fcRepouso }, now).fc, 58);
+  // 4 dias de base: não dá para comparar
+  const few = { '2026-01-16': 58, '2026-01-17': 58, '2026-01-18': 58, '2026-01-19': 58, '2026-01-20': 70 };
+  assert.equal(L.readiness({ fcRepouso: few }, now).ok, true);
+  // importação de 3 dias atrás: nada de hoje
+  assert.equal(L.readiness({ fcRepouso: { '2026-01-17': 58 }, sono: { '2026-01-17': 300 } }, now), null);
+  assert.equal(L.readiness(undefined, now), null);
+});
+
+// ---------- cruzamentos ----------
+test('semana: treinos, volume por grupo, volume por kg de corpo, médias e FC dos treinos', () => {
+  const ses = [
+    session('A', 0, [entry('peito', 'supino_maquina', [s(40, 10, 3), s(40, 10, 3)]), entry('aquec', 'esteira_aquec', [{ mins: 6, reps: 1 }])]),
+    session('B', 2, [entry('quadriceps', 'leg_press_45', [s(100, 12, 3)])]),
+    session('C', -3, [entry('costas', 'puxada_frontal', [s(50, 10, 3)])]), // semana anterior
+  ];
+  const health = { peso: { '2026-01-05': 82, '2026-01-06': 83 }, sono: { '2026-01-05': 420 },
+    porSessao: { [ses[0].id]: { fcMedia: 120, kcal: 300 }, [ses[1].id]: { fcMedia: 130, kcal: null } } };
+  const [w, prev] = L.weeklySummary(ses, health, new Date(2026, 0, 8, 12), 2);
+  assert.equal(w.inicio, '2026-01-05'); // segunda-feira
+  assert.equal(w.treinos, 2);
+  assert.equal(w.volume, 2000);
+  assert.deepEqual(w.porGrupo, { Peito: 800, 'Quadríceps': 1200 });
+  assert.equal(w.peso, 82.5);
+  assert.equal(w.volumePorKg, 24);
+  assert.equal(w.sono, 420);
+  assert.equal(w.fcTreino, 125);
+  assert.equal(w.kcal, 300);
+  assert.equal(prev.inicio, '2025-12-29');
+  assert.equal(prev.treinos, 1);
+  assert.deepEqual(prev.porGrupo, { Costas: 500 });
+  assert.equal(prev.peso, null);
+  assert.equal(L.groupTitle('A2'), 'Outros');
+});
+
+test('peso: série diária com média de 7 dias', () => {
+  const peso = {};
+  for (let d = 1; d <= 8; d++) peso[`2026-01-0${d}`] = 80 + d; // 81 … 88
+  const ws = L.weightSeries({ peso }, new Date(2026, 0, 8, 12), 90);
+  assert.equal(ws.length, 8);
+  assert.deepEqual(ws[0], { dia: '2026-01-01', v: 81, media7: 81 });
+  assert.equal(ws[7].media7, 85); // 2 a 8 de jan: 82…88
+  assert.equal(L.weightSeries({ peso }, new Date(2026, 0, 8, 12), 3).length, 3);
+});
+
+test('recuperação: sono nos treinos com e sem progresso nos compostos', () => {
+  const ses = [
+    session('A', 0, [entry('peito', 'supino_maquina', [s(40, 10, 3), s(40, 10, 3)])]), // sem base
+    session('A', 2, [entry('peito', 'supino_maquina', [s(45, 10, 3), s(45, 10, 3)])]), // progrediu
+    session('A', 4, [entry('peito', 'supino_maquina', [s(45, 9, 3), s(45, 9, 3)])]), // não progrediu
+    session('A', 6, [entry('peito', 'supino_maquina', [s(45, 10, 3), s(45, 10, 3)])]), // progrediu, sem sono registrado
+  ];
+  const r = L.recoveryVsProgress(ses, { sono: { '2026-01-05': 480, '2026-01-07': 450, '2026-01-09': 300 }, fcRepouso: { '2026-01-09': 63 } });
+  assert.deepEqual(r.sim, { n: 1, sono: 450, fcRepouso: null });
+  assert.deepEqual(r.nao, { n: 1, sono: 300, fcRepouso: 63 });
+});
+
+// ISO 8601 com o fuso do aparelho, como o Atalhos escreve: 2026-12-01T07:12:00-03:00
+function isoLocal(mo, d, h, mi = 0) {
+  const x = new Date(2026, mo - 1, d, h, mi);
+  const off = -x.getTimezoneOffset(), sign = off >= 0 ? '+' : '-', a = Math.abs(off);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}T${p(h)}:${p(mi)}:00${sign}${p(Math.floor(a / 60))}:${p(a % 60)}`;
+}
+
+test('atalho: texto como o roteiro monta (ATALHO-SAUDE.md), com fuso e vírgula', () => {
+  // Combinar Texto com "," dentro dos colchetes do texto final
+  const it = (ini, fim, v) => `{"ini":"${ini}","fim":"${fim}","v":"${v}"}`;
+  const peso = it(isoLocal(12, 1, 7, 12), isoLocal(12, 1, 7, 12), '82,4');
+  const sono = [it(isoLocal(11, 29, 23), isoLocal(11, 30, 6), 'Núcleo'),
+    it(isoLocal(11, 30, 23, 40), isoLocal(12, 1, 2, 10), 'Núcleo'),
+    it(isoLocal(12, 1, 2, 10), isoLocal(12, 1, 2, 30), 'Acordado'),
+    it(isoLocal(12, 1, 2, 30), isoLocal(12, 1, 6, 30), 'REM')].join(',');
+  const fc = it(isoLocal(12, 1, 19), isoLocal(12, 1, 20), '118');
+  const text = `{"saude":1,"peso":[${peso}],"gordura":[],"fcRepouso":[],"sono":[${sono}],"fc":[${fc}],"energia":[]}`;
+  assert.match(text, /T07:12:00[+-]\d\d:\d\d/);
+  const g = L.parseHealth(JSON.parse(text));
+  assert.equal(g.erro, undefined);
+  assert.deepEqual(g.peso, { '2026-12-01': 82.4 });
+  // 23h40–2h10 e 2h30–6h30 = 150 + 240 min; a noite de 30/11 é a primeira do arquivo e sai
+  assert.deepEqual(g.sono, { '2026-12-01': 390 });
+  assert.equal(g.fc.length, 1);
 });

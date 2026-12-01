@@ -167,6 +167,7 @@ details.how .body { padding: 0 18px 18px; }
 .chart .grid { stroke: var(--line); stroke-width: 1; }
 .chart .ln { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
 .chart .pt { fill: var(--bg); stroke: var(--accent); stroke-width: 3; }
+.chart .pt.dim { fill: var(--muted); stroke: none; opacity: .7; }
 .chart text { fill: var(--muted); font-size: 12px; }
 .chart .lbl { fill: var(--text); font-size: 13px; font-weight: 700; }
 select.field { width: 100%; min-height: 54px; border-radius: 14px; background: var(--s2); border: 1px solid var(--line); padding: 0 14px; margin-bottom: 12px; }
